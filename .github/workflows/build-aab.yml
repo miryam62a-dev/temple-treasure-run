@@ -1,0 +1,86 @@
+name: Build Temple Treasure Run AAB for Google Play
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unzip project if only the ZIP was uploaded
+        shell: bash
+        run: |
+          if [ ! -f project.godot ]; then
+            ZIP=$(ls *.zip 2>/dev/null | head -n1 || true)
+            if [ -n "$ZIP" ]; then
+              mkdir -p _project && unzip -o "$ZIP" -d _project
+              INNER=$(find _project -maxdepth 3 -name project.godot | head -n1 || true)
+              if [ -n "$INNER" ]; then cp -a "$(dirname "$INNER")"/. .; fi
+              rm -rf _project
+            fi
+          fi
+          test -f project.godot || { echo "project.godot not found"; exit 1; }
+
+      - name: Import project assets
+        shell: bash
+        run: godot --headless --import || true
+
+      - name: Prepare signing keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p signing-out build
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload-keystore.jks"
+            KS="$RUNNER_TEMP/upload-keystore.jks"; PASS="$SECRET_KEYSTORE_PASSWORD"; NEW=false
+          else
+            echo "No keystore secret - generating a NEW upload keystore (one time)"
+            PASS=$(openssl rand -base64 24 | tr -d '/+=' | head -c 24)
+            keytool -genkeypair -v -keystore signing-out/upload-keystore.jks \
+              -alias upload -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=Miryam, OU=Temple Treasure Run, O=Temple Treasure Run, L=Israel, C=IL"
+            {
+              echo "IMPORTANT: keep upload-keystore.jks and this password safe!"
+              echo "Without them you cannot update the app on Google Play."
+              echo "KEY_ALIAS=upload"
+              echo "KEYSTORE_PASSWORD=$PASS"
+            } > signing-out/READ-ME-FIRST-password.txt
+            KS="$GITHUB_WORKSPACE/signing-out/upload-keystore.jks"; NEW=true
+          fi
+          sed -i "s|KEYSTORE_PATH_PLACEHOLDER|$KS|" export_presets.cfg
+          sed -i "s|KEYSTORE_PASSWORD_PLACEHOLDER|$PASS|" export_presets.cfg
+          echo "KEYSTORE_IS_NEW=$NEW" >> "$GITHUB_ENV"
+
+      - name: Export signed AAB
+        shell: bash
+        run: |
+          mkdir -p build
+          godot --headless --export-release "Android" build/temple-treasure-run.aab
+          ls -lh build/
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: temple-treasure-run-aab
+          path: build/*.aab
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload NEW keystore (download once, keep safe!)
+        if: env.KEYSTORE_IS_NEW == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: IMPORTANT-new-keystore-download-once
+          path: signing-out/
+          retention-days: 7
+          if-no-files-found: error
