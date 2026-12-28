@@ -1,0 +1,27 @@
+# Paste this ONCE in GitHub: Add file > Create new file >
+# name it exactly: .github/workflows/bootstrap.yml
+# Then Actions tab > Bootstrap > Run workflow.
+# It unpacks temple-treasure-run.zip into the repo root, which reveals the
+# real build workflow. After that, run "Build Temple Treasure Run AAB".
+name: Bootstrap
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project zip to repo root
+        shell: bash
+        run: |
+          ZIP=$(ls *.zip | head -n1)
+          unzip -o "$ZIP" -d _p
+          INNER=$(find _p -maxdepth 3 -name project.godot | head -n1)
+          cp -a "$(dirname "$INNER")"/. .
+          rm -rf _p
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Unpack Temple Treasure Run project" || echo "nothing to commit"
+          git push
