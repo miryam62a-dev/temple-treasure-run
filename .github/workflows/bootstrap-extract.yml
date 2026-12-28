@@ -36,7 +36,7 @@ jobs:
             echo "No .github/workflows folder in ZIP"
           fi
           rm -rf "$SRC/.git"
-          cp -a "$SRC"/. ./
+          rm -rf "$SRC/.github/workflows" && cp -a "$SRC"/. ./
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
