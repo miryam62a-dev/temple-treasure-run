@@ -14,6 +14,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Godot export templates and Android editor settings
+        shell: bash
+        run: |
+          mkdir -p ~/.local/share/godot/export_templates ~/.config
+          cp -a /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/
+          cp -a /root/.config/godot ~/.config/
+          ls -lh ~/.local/share/godot/export_templates/4.3.stable/android_source.zip
+          cat ~/.config/godot/editor_settings-4.3.tres
+
       - name: Unzip project if only the ZIP was uploaded
         shell: bash
         run: |
@@ -65,7 +74,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p build
-          godot --headless --export-release "Android" build/temple-treasure-run.aab
+          godot --headless --install-android-build-template --export-release "Android" build/temple-treasure-run.aab
           ls -lh build/
 
       - name: Upload AAB artifact
