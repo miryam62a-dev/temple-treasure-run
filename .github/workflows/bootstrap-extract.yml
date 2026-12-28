@@ -17,7 +17,7 @@ jobs:
           ls -la
           rm -rf /tmp/extract
           mkdir -p /tmp/extract
-          unzip -o temple-treasure-run.zip -d /tmp/extract
+          unzip -o temple-treasure-run-v2.zip -d /tmp/extract
           echo "=== Extracted tree (top levels) ==="
           find /tmp/extract -maxdepth 3 | sort | head -n 300
           SRC=/tmp/extract
@@ -45,5 +45,5 @@ jobs:
             echo "No changes to commit"
             exit 0
           fi
-          git commit -m "Extract temple-treasure-run.zip including workflows"
+          git commit -m "Extract temple-treasure-run-v2.zip including workflows"
           git push origin HEAD:main
