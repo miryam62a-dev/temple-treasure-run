@@ -47,6 +47,18 @@ var coins_run := 0
 var next_event_at := 350.0
 var event_kind := ""
 var shield := false
+var boost_time := 0.0
+var invuln_time := 0.0
+var tilt_cooldown := 0.0
+var stage := 0
+var shield_bubble: MeshInstance3D
+var env_ref: Environment
+const STAGES := [
+	{"name": "SUNSET CLIFFS", "top": Color(0.45, 0.25, 0.55), "horizon": Color(1.0, 0.55, 0.25), "fog": Color(0.95, 0.6, 0.4)},
+	{"name": "GOLDEN TEMPLE", "top": Color(0.3, 0.35, 0.7), "horizon": Color(1.0, 0.75, 0.35), "fog": Color(0.9, 0.75, 0.5)},
+	{"name": "JUNGLE DUSK", "top": Color(0.15, 0.3, 0.45), "horizon": Color(0.95, 0.5, 0.3), "fog": Color(0.6, 0.55, 0.45)},
+	{"name": "MIDNIGHT TEMPLE", "top": Color(0.05, 0.08, 0.25), "horizon": Color(0.45, 0.3, 0.55), "fog": Color(0.3, 0.3, 0.45)},
+]
 
 var save := {"coins": 200, "gems": 0, "unlocked": ["explorer", "hiker"],
 	"character": "explorer", "vip": false, "best": 0}
@@ -130,24 +142,27 @@ func build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.25, 0.5, 0.85)
-	sky_mat.sky_horizon_color = Color(0.85, 0.9, 0.95)
-	sky_mat.ground_bottom_color = Color(0.2, 0.3, 0.18)
-	sky_mat.ground_horizon_color = Color(0.7, 0.8, 0.7)
+	sky_mat.sky_top_color = STAGES[0].top
+	sky_mat.sky_horizon_color = STAGES[0].horizon
+	sky_mat.sky_curve = 0.12
+	sky_mat.ground_bottom_color = Color(0.35, 0.2, 0.25)
+	sky_mat.ground_horizon_color = Color(0.95, 0.6, 0.4)
+	sky_mat.sun_angle_max = 25.0
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.75, 0.85, 0.85)
+	env.fog_light_color = STAGES[0].fog
+	env_ref = env
 	env.fog_density = 0.008
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, -35, 0)
-	sun.light_energy = 1.25
-	sun.light_color = Color(1.0, 0.95, 0.85)
+	sun.rotation_degrees = Vector3(-28, -35, 0)
+	sun.light_energy = 1.35
+	sun.light_color = Color(1.0, 0.72, 0.45)
 	sun.shadow_enabled = true
 	add_child(sun)
 
@@ -193,21 +208,51 @@ func build_segment(index: int) -> Node3D:
 	seg.position.z = -index * SEG_LEN
 	add_child(seg)
 	var stone := tex_mat("res://assets/textures/stone.png", Vector3(2, 6, 1))
-	var ground := tex_mat("res://assets/textures/ground.png", Vector3(8, 8, 1))
-	# ancient stone causeway
-	box(seg, Vector3(0, -0.3, -SEG_LEN / 2.0), Vector3(8.4, 0.6, SEG_LEN), stone)
-	# jungle floor on both sides, lower than the path
-	box(seg, Vector3(-13, -1.6, -SEG_LEN / 2.0), Vector3(18, 0.6, SEG_LEN), ground)
-	box(seg, Vector3(13, -1.6, -SEG_LEN / 2.0), Vector3(18, 0.6, SEG_LEN), ground)
+	# narrow raised ancient stone causeway above the clouds
+	box(seg, Vector3(0, -0.3, -SEG_LEN / 2.0), Vector3(7.6, 0.6, SEG_LEN), stone)
+	# cliff sides dropping into the abyss
+	var cliff := tex_mat("res://assets/textures/stone.png", Vector3(3, 2, 1), Color(0.75, 0.65, 0.6))
+	box(seg, Vector3(-4.1, -3.2, -SEG_LEN / 2.0), Vector3(1.2, 5.4, SEG_LEN), cliff)
+	box(seg, Vector3(4.1, -3.2, -SEG_LEN / 2.0), Vector3(1.2, 5.4, SEG_LEN), cliff)
+	# sea of clouds far below on both sides
+	var cloud_mat := color_mat(Color(1.0, 0.92, 0.88), 1.0)
+	for i in 8:
+		var side_c := -1.0 if i % 2 == 0 else 1.0
+		var cloud := MeshInstance3D.new()
+		var puff := SphereMesh.new()
+		puff.radius = randf_range(2.5, 4.5)
+		puff.height = puff.radius * 0.55
+		puff.radial_segments = 10
+		puff.rings = 6
+		puff.material = cloud_mat
+		cloud.mesh = puff
+		cloud.position = Vector3(side_c * randf_range(8.0, 17.0),
+			randf_range(-7.5, -5.5), -randf() * SEG_LEN)
+		seg.add_child(cloud)
+	# distant floating rock islands with a tree, like the reference art
+	if index % 3 == 1:
+		var isle_side := -1.0 if index % 2 == 0 else 1.0
+		var isle := MeshInstance3D.new()
+		var rock_mesh := CylinderMesh.new()
+		rock_mesh.top_radius = 2.6
+		rock_mesh.bottom_radius = 0.4
+		rock_mesh.height = 5.0
+		rock_mesh.radial_segments = 8
+		rock_mesh.material = cliff
+		isle.mesh = rock_mesh
+		isle.position = Vector3(isle_side * 11.0, -2.2, -SEG_LEN * 0.5)
+		seg.add_child(isle)
+		make_tree(seg, Vector3(isle_side * 11.0, 0.3, -SEG_LEN * 0.5), 1.0)
 	# edge stones
 	for i in 6:
 		var z := -i * 4.0 - 2.0
-		box(seg, Vector3(-4.4, 0.15, z), Vector3(0.7, 0.5, 1.4), stone)
-		box(seg, Vector3(4.4, 0.15, z), Vector3(0.7, 0.5, 1.4), stone)
+		box(seg, Vector3(-3.9, 0.22, z), Vector3(0.65, 0.65, 1.5), stone)
+		box(seg, Vector3(3.9, 0.22, z), Vector3(0.65, 0.65, 1.5), stone)
 	# trees, pillars, rocks
 	for i in 7:
 		var side := -1.0 if i % 2 == 0 else 1.0
-		make_tree(seg, Vector3(side * randf_range(6.5, 12.0), -1.3, -randf() * SEG_LEN), randf_range(0.9, 1.5))
+		if i < 2:
+			make_tree(seg, Vector3(side * randf_range(6.0, 8.0), -0.6, -randf() * SEG_LEN), randf_range(0.8, 1.1))
 	if index % 2 == 0:
 		make_pillar(seg, Vector3(-5.6, 0, -6), randf() < 0.3)
 		make_pillar(seg, Vector3(5.6, 0, -18), randf() < 0.3)
@@ -235,6 +280,9 @@ func decorate_segment(seg: Node3D, world_z: float) -> void:
 			var gem := randf() < 0.25
 			for c in 5:
 				spawn_treasure(lane_i, z - c * 1.4, gem)
+		# shield / speed-boost power-ups, rare and precious
+		if randf() < 0.16:
+			spawn_powerup(randi() % 3, z - 3.5, "shield" if randf() < 0.5 else "boost")
 
 func spawn_obstacle(kind: String, lane_i: int, z: float) -> void:
 	var node := Node3D.new()
@@ -296,18 +344,42 @@ func spawn_treasure(lane_i: int, z: float, gem: bool) -> void:
 		prism.material = m
 		node.mesh = prism
 	else:
+		# diamond-shaped gold coin, like the reference game
 		var coin := CylinderMesh.new()
-		coin.top_radius = 0.34
-		coin.bottom_radius = 0.34
-		coin.height = 0.09
-		coin.radial_segments = 20
-		coin.material = color_mat(Color(1.0, 0.8, 0.15), 0.25, 0.9)
+		coin.top_radius = 0.44
+		coin.bottom_radius = 0.44
+		coin.height = 0.12
+		coin.radial_segments = 4
+		var gm := color_mat(Color(1.0, 0.78, 0.12), 0.2, 0.9)
+		gm.emission_enabled = true
+		gm.emission = Color(1.0, 0.65, 0.1)
+		gm.emission_energy_multiplier = 0.55
+		coin.material = gm
 		node.mesh = coin
-		node.rotation_degrees.x = 90
+		node.rotation_degrees = Vector3(90, 0, 45)
 	node.position = Vector3(LANES[lane_i], 0.9, z)
 	add_child(node)
 	treasures.append({"node": node, "lane": lane_i, "z": z,
-		"value": 5 if gem else 1, "taken": false})
+		"value": 5 if gem else 1, "taken": false, "kind": "gem" if gem else "coin"})
+
+func spawn_powerup(lane_i: int, z: float, kind: String) -> void:
+	var node := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.5
+	sphere.height = 1.0
+	sphere.radial_segments = 14
+	sphere.rings = 10
+	var c := Color(0.3, 0.85, 1.0) if kind == "shield" else Color(1.0, 0.55, 0.1)
+	var m := color_mat(c, 0.15, 0.3)
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = 1.6
+	sphere.material = m
+	node.mesh = sphere
+	node.position = Vector3(LANES[lane_i], 1.0, z)
+	add_child(node)
+	treasures.append({"node": node, "lane": lane_i, "z": z,
+		"value": 0, "taken": false, "kind": kind})
 
 # ---------------------------------------------------------------- actors
 func load_model(id: String) -> Node3D:
@@ -350,11 +422,30 @@ func spawn_player() -> void:
 		add_child(player)
 	player.position = Vector3.ZERO
 	player.rotation_degrees.y = 180 # face away from camera, into the temple
+	if shield_bubble == null:
+		shield_bubble = MeshInstance3D.new()
+		var bubble := SphereMesh.new()
+		bubble.radius = 1.05
+		bubble.height = 2.1
+		bubble.radial_segments = 18
+		bubble.rings = 12
+		var bm := color_mat(Color(0.35, 0.85, 1.0, 0.28), 0.1, 0.2)
+		bm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bm.emission_enabled = true
+		bm.emission = Color(0.3, 0.8, 1.0)
+		bm.emission_energy_multiplier = 0.8
+		bubble.material = bm
+		shield_bubble.mesh = bubble
+		shield_bubble.position = Vector3(0, 1.0, 0)
+		shield_bubble.visible = false
+		player.add_child(shield_bubble)
+
+const LION_OFFSETS := [-2.2, 0.0, 2.2]
 
 func spawn_lions() -> void:
-	for i in 2:
+	for i in 3:
 		var lion := load_model("lion")
-		lion.position = Vector3(-1.6 if i == 0 else 1.6, 0, 3.6)
+		lion.position = Vector3(LION_OFFSETS[i], 0, 4.4 if i == 1 else 3.7)
 		lion.rotation_degrees.y = 180
 		lion.scale = Vector3.ONE * 0.9
 		add_child(lion)
@@ -399,6 +490,17 @@ func start_event() -> void:
 		spawn_obstacle("rock", 0, player.position.z - 62.0)
 		spawn_obstacle("rock", 2, player.position.z - 62.0)
 
+func apply_stage(idx: int) -> void:
+	stage = idx
+	if env_ref == null:
+		return
+	var sky_mat := env_ref.sky.sky_material as ProceduralSkyMaterial
+	if sky_mat:
+		sky_mat.sky_top_color = STAGES[idx].top
+		sky_mat.sky_horizon_color = STAGES[idx].horizon
+		sky_mat.ground_horizon_color = STAGES[idx].horizon
+	env_ref.fog_light_color = STAGES[idx].fog
+
 # ---------------------------------------------------------------- game flow
 func start_run() -> void:
 	for o in obstacles:
@@ -420,6 +522,13 @@ func start_run() -> void:
 	score = 0
 	coins_run = 0
 	next_event_at = 350.0
+	shield = false
+	boost_time = 0.0
+	invuln_time = 0.0
+	stage = 0
+	apply_stage(0)
+	if shield_bubble:
+		shield_bubble.visible = false
 	player.position = Vector3.ZERO
 	for i in segments.size():
 		segments[i].position.z = -i * SEG_LEN
@@ -434,6 +543,9 @@ func start_run() -> void:
 func game_over(reason: String) -> void:
 	if shield:
 		shield = false
+		invuln_time = 1.6
+		if shield_bubble:
+			shield_bubble.visible = false
 		show_msg("Your shield saved you!")
 		return
 	state = "over"
@@ -448,16 +560,29 @@ func _process(delta: float) -> void:
 	camera.look_at(Vector3(player_x * 0.8, 1.4, player.position.z - 10.0), Vector3.UP)
 	for i in lions.size():
 		var lion: Node3D = lions[i]
-		lion.position = Vector3(player_x + (-1.7 if i == 0 else 1.7),
-			abs(sin(Time.get_ticks_msec() * 0.012 + i)) * 0.12,
-			player.position.z + 3.8)
+		lion.position = Vector3(player_x * 0.85 + LION_OFFSETS[i],
+			abs(sin(Time.get_ticks_msec() * 0.012 + i * 2.1)) * 0.12,
+			player.position.z + (4.5 if i == 1 else 3.8))
 	if state != "playing":
 		return
 
 	speed = minf(speed + delta * 0.14, 24.0) # hard, and getting harder
-	distance += speed * delta
+	boost_time = maxf(boost_time - delta, 0.0)
+	invuln_time = maxf(invuln_time - delta, 0.0)
+	tilt_cooldown = maxf(tilt_cooldown - delta, 0.0)
+	# tilt the phone left/right to change lane and grab the coins
+	var accel := Input.get_accelerometer()
+	if tilt_cooldown <= 0.0 and absf(accel.x) > 3.2:
+		move(1 if accel.x > 0.0 else -1)
+		tilt_cooldown = 0.38
+	var run_speed := speed * (1.65 if boost_time > 0.0 else 1.0)
+	distance += run_speed * delta
 	score = int(distance) + coins_run * 10
-	player.position.z -= speed * delta
+	player.position.z -= run_speed * delta
+	var new_stage := mini(int(distance / 800.0), STAGES.size() - 1)
+	if new_stage != stage:
+		apply_stage(new_stage)
+		show_msg("STAGE: %s" % STAGES[new_stage].name)
 	player_x = lerpf(player_x, LANES[lane], delta * 11.0)
 
 	# jump / gravity / slide
@@ -487,8 +612,12 @@ func _process(delta: float) -> void:
 		b.rotation_degrees.x -= delta * 260.0
 		if abs(b.position.z - player.position.z) < 1.0 \
 				and abs(b.position.x - player_x) < 1.2 and player_y < 1.1:
-			game_over("Crushed by a boulder!")
-			return
+			if boost_time > 0.0 or invuln_time > 0.0:
+				b.visible = false
+				b.position.z = player.position.z + 30.0
+			else:
+				game_over("Crushed by a boulder!")
+				return
 
 	# collisions
 	for o in obstacles:
@@ -502,8 +631,15 @@ func _process(delta: float) -> void:
 				"rock":
 					hit = player_y < 1.5
 			if hit:
-				game_over("You crashed!")
-				return
+				if boost_time > 0.0:
+					o.node.visible = false
+					o.z = player.position.z + 30.0
+					score += 25
+				elif invuln_time > 0.0:
+					pass
+				else:
+					game_over("You crashed!")
+					return
 	for t in treasures:
 		if t.taken:
 			continue
@@ -511,8 +647,26 @@ func _process(delta: float) -> void:
 		if abs(t.z - player.position.z) < 1.0 and t.lane == lane and player_y < 1.8:
 			t.taken = true
 			t.node.visible = false
-			coins_run += t.value
-	hud_label.text = "Score %d    Coins %d    Gems %d" % [score, save.coins + coins_run, save.gems]
+			match t.get("kind", "coin"):
+				"shield":
+					shield = true
+					if shield_bubble:
+						shield_bubble.visible = true
+					show_msg("SHIELD ON!")
+				"boost":
+					boost_time = 4.0
+					show_msg("SPEED BOOST!")
+				"gem":
+					save.gems += 1
+					coins_run += t.value
+				_:
+					coins_run += t.value
+	var extras := ""
+	if shield:
+		extras += "    SHIELD"
+	if boost_time > 0.0:
+		extras += "    BOOST!"
+	hud_label.text = "Score %d    Coins %d    Gems %d%s" % [score, save.coins + coins_run, save.gems, extras]
 
 func move(dir: int) -> void:
 	if state == "playing":
@@ -579,6 +733,13 @@ func build_ui() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
 	panel.custom_minimum_size = Vector2(640, 0)
+	var stone_style := StyleBoxFlat.new()
+	stone_style.bg_color = Color(0.16, 0.12, 0.09, 0.92)
+	stone_style.border_color = Color(0.85, 0.62, 0.2)
+	stone_style.set_border_width_all(6)
+	stone_style.set_corner_radius_all(18)
+	stone_style.set_content_margin_all(26)
+	panel.add_theme_stylebox_override("panel", stone_style)
 	menu_layer.add_child(panel)
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 14)
@@ -587,17 +748,29 @@ func build_ui() -> void:
 	var title := Label.new()
 	title.text = "TEMPLE TREASURE RUN"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 52)
+	title.add_theme_font_size_override("font_size", 54)
+	title.add_theme_color_override("font_color", Color(1.0, 0.72, 0.18))
+	title.add_theme_color_override("font_shadow_color", Color(0.35, 0.15, 0.0))
 	vbox.add_child(title)
 
 	var sub := Label.new()
 	sub.name = "Subtitle"
-	sub.text = "Outrun the lions. Grab the treasure!"
+	sub.text = "TAKE THE TREASURE IF YOU DARE!"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 26)
 	vbox.add_child(sub)
 
-	var play := make_button("PLAY", vbox)
+	var idol := Label.new()
+	idol.text = "◆"
+	idol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	idol.add_theme_font_size_override("font_size", 110)
+	idol.add_theme_color_override("font_color", Color(1.0, 0.78, 0.15))
+	idol.add_theme_color_override("font_shadow_color", Color(0.6, 0.35, 0.0))
+	vbox.add_child(idol)
+	var play := make_button("PLAY!", vbox)
+	play.custom_minimum_size = Vector2(0, 92)
+	play.add_theme_font_size_override("font_size", 48)
+	play.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
 	play.pressed.connect(start_run)
 
 	var chars_label := Label.new()
@@ -633,7 +806,7 @@ func build_ui() -> void:
 	ad_btn.pressed.connect(func() -> void: money.show_rewarded_ad())
 
 	var help := Label.new()
-	help.text = "Swipe: left/right = move, up = jump, down = slide.\nIf you fall, you start again from the beginning!"
+	help.text = "Tilt your phone or swipe: left/right = move, up = jump, down = slide.\nGrab the shield and speed boost. If you fall, you start again!"
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	help.add_theme_font_size_override("font_size", 22)
 	vbox.add_child(help)
