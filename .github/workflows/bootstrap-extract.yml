@@ -1,0 +1,49 @@
+name: Bootstrap extract ZIP
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/bootstrap-extract.yml"
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract ZIP and commit files
+        run: |
+          set -e
+          ls -la
+          rm -rf /tmp/extract
+          mkdir -p /tmp/extract
+          unzip -o temple-treasure-run.zip -d /tmp/extract
+          echo "=== Extracted tree (top levels) ==="
+          find /tmp/extract -maxdepth 3 | sort | head -n 300
+          SRC=/tmp/extract
+          COUNT=$(find /tmp/extract -mindepth 1 -maxdepth 1 | wc -l)
+          ONLY=$(find /tmp/extract -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          if [ "$COUNT" -eq 1 ] && [ -n "$ONLY" ]; then SRC="$ONLY"; fi
+          echo "Source root: $SRC"
+          ls -la "$SRC"
+          if [ -d "$SRC/.github/workflows" ]; then
+            for f in "$SRC"/.github/workflows/*; do
+              echo "=== WORKFLOW FILE: $(basename "$f") ==="
+              cat "$f"
+              echo "=== END WORKFLOW FILE: $(basename "$f") ==="
+            done
+          else
+            echo "No .github/workflows folder in ZIP"
+          fi
+          rm -rf "$SRC/.git"
+          cp -a "$SRC"/. ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- . ':!.github/workflows'
+          git status --short
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git commit -m "Extract temple-treasure-run.zip"
+          git push origin HEAD:main
